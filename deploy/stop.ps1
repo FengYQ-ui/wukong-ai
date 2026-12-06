@@ -1,3 +1,1 @@
-$env:PATH = 'E:\Docker\Desktop\resources\bin;' + $env:PATH
-docker compose -f "$PSScriptRoot\compose.local.json" stop
-
+docker compose -f "$PSScriptRoot\docker-compose.yml" stop

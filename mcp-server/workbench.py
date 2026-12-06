@@ -31,12 +31,12 @@ SYSTEM = '''你是悟空 CRM 里的对话助手，语气自然、简洁，像真
 - “新增线索并转成客户”：create_lead 后 convert_lead_to_customer（leads_id 可先填 0）。
 - 修改已有客户的邮箱、手机、行业或级别时，调用 update_customer，只填写 customer_id 和要改的字段。留空字段表示不修改。行业、级别必须用 CRM 原选项，例如行业填 IT。
 - 用户说“继续”且上一句是在改客户时，继续完成这次修改，不要只回复文字。
-- 用户要删除客户或线索时，先说明删除风险并请其回复「确认删除」，收到确认后才调用删除工具。
+- 用户要删除时，先说明风险并等待确认。用户取消后不要再删除。不要用历史里的旧 ID 覆盖用户这次明确给出的 ID；两个 ID 冲突时先询问，不要执行。
 - 仅当用户明确说“不要修正 / 原样提交 / 失败降级”时，才把非法手机号或邮箱原样写入。
 - 普通情况下手机号/邮箱明显错误，先说明问题，不要写入。
 
 其他：
-- 一次最多 3 个工具；不编造业务 ID；不假装未执行的操作已成功。
+- 一次最多 3 个工具。业务 ID 以查询结果或用户这次明确给出的数字为准，不要改用更早的上下文 ID。没执行的操作不要说成已成功。
 - 基础字段：名称必填；可选手机、电话、邮箱、网址、备注。
 - 客户行业、客户级别可选。只能填写工具返回的原选项；用户没选就不要传这两个参数，不要编造。系统没有单独的客户类型字段。'''
 
@@ -143,7 +143,9 @@ def validate_args(args, tool=None):
     telephone = str(args.get('telephone', '') or '')
     email = str(args.get('email', '') or '')
     # Only create/update require a non-empty name. convert/delete use IDs.
-    if tool in ('create_lead', 'create_customer', 'update_lead', 'update_customer') and not name.strip():
+    if tool in ('create_lead', 'create_customer') and not name.strip():
+        return '名称不能为空。'
+    if tool in ('update_lead', 'update_customer') and 'name' in args and not str(args.get('name') or '').strip():
         return '名称不能为空。'
     if mobile and not re.fullmatch(r'1[3-9]\d{9}', mobile):
         return '手机号格式不正确，请填写11位中国大陆手机号，或清空该字段。'
@@ -189,6 +191,50 @@ def extract_record_name(text):
 
 CONTINUE_WORDS = {'继续', '确认', '好的', '可以', '执行', '行', '嗯', '是的', 'ok', 'OK'}
 UPDATE_VERBS = ('修改', '改成', '改为', '更新', '换成', '设为', '设置为', '设置成', '改一下')
+DELETE_CANCEL_MARKERS = ('不要删除', '别删', '不删', '取消删除', '先不删')
+CONVERT_CANCEL_MARKERS = ('不要转', '别转', '不用转', '取消转化', '先不转', '不转成', '不转为', '不转化')
+PENDING_DELETE = None
+TURN_WRITES = {'attempted': [], 'committed': []}
+
+def clear_pending_delete():
+    global PENDING_DELETE
+    PENDING_DELETE = None
+
+def remember_pending_delete(module, record_id, name):
+    global PENDING_DELETE
+    PENDING_DELETE = {'module': module, 'id': int(record_id), 'name': name or ''}
+    return dict(PENDING_DELETE)
+
+def reset_turn_writes():
+    TURN_WRITES['attempted'] = []
+    TURN_WRITES['committed'] = []
+
+def note_write(tool, result):
+    if tool not in WRITES:
+        return
+    TURN_WRITES['attempted'].append(tool)
+    if result.get('ok'):
+        TURN_WRITES['committed'].append(tool)
+
+def delete_cancelled(text):
+    return any(marker in (text or '') for marker in DELETE_CANCEL_MARKERS)
+
+def convert_cancelled(text):
+    return any(marker in (text or '') for marker in CONVERT_CANCEL_MARKERS)
+
+def explicit_ids(text):
+    return [int(item) for item in re.findall(r'ID\s*(?:为|:|：)?\s*(\d{1,8})', text or '', flags=re.I)]
+
+def context_pending_id(context):
+    if not isinstance(context, dict):
+        return None
+    raw = context.get('pending_delete_id')
+    try:
+        if raw in (None, '', 0, '0'):
+            return None
+        return int(raw)
+    except (TypeError, ValueError):
+        return None
 
 def wants_customer_update(text):
     text = text or ''
@@ -220,25 +266,9 @@ def customer_update_text(prompt, history):
 
 def wants_delete(text):
     text = text or ''
-    if '不要删除' in text or '别删' in text or '不删' in text:
+    if delete_cancelled(text):
         return False
     return any(verb in text for verb in ('删除', '删掉', '删了', '移除'))
-
-def delete_text(prompt, history):
-    text = (prompt or '').strip()
-    if text in ('确认删除', '确认删') or text in CONTINUE_WORDS:
-        for item in reversed(history or []):
-            if item.get('role') != 'user':
-                continue
-            content = (item.get('content') or '').strip()
-            if content in CONTINUE_WORDS or content in ('确认删除', '确认删'):
-                continue
-            if wants_delete(content):
-                return content
-        return ''
-    if wants_delete(text):
-        return text
-    return ''
 
 def delete_module(text):
     if '线索' in (text or '') and '客户' not in (text or ''):
@@ -278,19 +308,8 @@ def find_delete_name(text, history):
             return name
     return ''
 
-def delete_confirmed(prompt, history):
-    text = (prompt or '').strip()
-    if text in ('确认删除', '确认删'):
-        return True
-    if text not in CONTINUE_WORDS:
-        return False
-    for item in reversed(history or []):
-        content = item.get('content') or ''
-        if item.get('role') == 'assistant' and '确认删除请回复' in content:
-            return True
-        if item.get('role') == 'user' and wants_delete(content) and content.strip() not in ('确认删除', '确认删'):
-            return False
-    return False
+def delete_confirm_phrase(text):
+    return (text or '').strip() in ('确认删除', '确认删') or (text or '').strip() in CONTINUE_WORDS
 
 async def perform_delete(text, history, execute=False):
     module = delete_module(text)
@@ -315,26 +334,39 @@ async def perform_delete(text, history, execute=False):
             return {'ok': True, 'message': f'名为{name}的{kind}有多条：{hint}。请加上 ID。'}
         record_id = rows[0].get(id_key)
     who = name or f'{kind} {record_id}'
-    if not execute:
-        return {
-            'ok': True,
-            'needs_confirm': True,
-            'message': f'要删除{kind}{who}（ID {record_id}）。删除后这条记录会从列表移除，不能在这里恢复。确认删除请回复：确认删除',
-        }
+    pending = remember_pending_delete(module, int(record_id), name or who)
+    return {
+        'ok': True,
+        'needs_confirm': True,
+        'pending_delete': pending,
+        'message': f'要删除{kind}{who}（ID {record_id}）。删除后这条记录会从列表移除，不能在这里恢复。确认删除请回复：确认删除',
+    }
+
+async def commit_pending_delete():
+    pending = PENDING_DELETE
+    if not pending:
+        return {'ok': True, 'message': '当前没有待确认的删除。', 'steps': []}
+    module = pending['module']
+    record_id = int(pending['id'])
+    name = pending.get('name') or ''
+    kind = '线索' if module == 'leads' else '客户'
+    who = name or f'{kind} {record_id}'
     tool = 'delete_lead' if module == 'leads' else 'delete_customer'
     id_arg = 'leads_id' if module == 'leads' else 'customer_id'
-    result = await execute_tool(tool, {id_arg: int(record_id)})
-    if not result.get('ok'):
-        err = (result.get('error') or {}).get('message') or '没有删除成功'
+    clear_pending_delete()
+    result = await execute_tool(tool, {id_arg: record_id}, user_confirmed=True, confirm_id=record_id)
+    if result.get('needs_confirm') or not result.get('ok'):
+        err = (result.get('error') or {}).get('message') or result.get('message') or '没有删除成功'
         if '关联' in err:
             err = f'这条{kind}还关联着其他数据，CRM 不允许删除。'
         return {
             'ok': False,
-            'message': f'这次没有办成：{err}',
+            'message': f'这次没有办成：{err} 请先查询这条记录，不要自动再删一次。',
             'error': result.get('error'),
             'fallback_url': result.get('fallback_url'),
+            'steps': [],
         }
-    return {'ok': True, 'message': f'已删除{kind}{who}。', 'module': module}
+    return {'ok': True, 'message': f'已删除{kind}{who}。', 'module': module, 'steps': []}
 
 def field_value(text, labels):
     label = '|'.join(labels)
@@ -417,21 +449,39 @@ async def perform_customer_update(text, history):
     spoken = '、'.join(labels[key] + '已改为' + changes[key] for key in changes)
     who = name or ('客户 ' + str(customer_id))
     payload = {'ok': True, 'message': f'{who}：{spoken}。'}
-    detail = await invoke('get_customer', {'customer_id': int(customer_id)})
+    try:
+        detail = await invoke('get_customer', {'customer_id': int(customer_id)})
+    except Exception:
+        detail = {'ok': False}
     if detail.get('ok'):
         records = extract_records('get_customer', {}, detail.get('data'))
         if records is not None:
             payload['records'] = records
             payload['module'] = 'customer'
+    else:
+        payload['message'] += ' 修改已经提交。随后查询没有成功，请先查询确认，不要自动再改一次。'
     return payload
 
 def wants_convert(text, history):
-    if any(k in (text or '') for k in ('转化', '转成客户', '转为客户', '转客户')):
+    text = text or ''
+    if convert_cancelled(text):
+        return False
+    if any(k in text for k in ('转化', '转成客户', '转为客户', '转客户')):
         return True
-    if (text or '').strip() in ('继续', '确认', '好的', '可以', '执行', '行', '嗯', '是的', 'ok', 'OK'):
-        blob = ' '.join(h.get('content', '') for h in history[-6:])
-        return any(k in blob for k in ('转化', '转成客户', '转为客户', '转客户', '生成客户'))
+    if text.strip() in CONTINUE_WORDS:
+        source = last_substantive(text, history)
+        if convert_cancelled(source):
+            return False
+        return any(k in source for k in ('转化', '转成客户', '转为客户', '转客户', '生成客户'))
     return False
+
+def convert_id_conflict(prompt, context_id):
+    stated = list(dict.fromkeys(explicit_ids(prompt)))
+    if len(stated) > 1:
+        return stated
+    if len(stated) == 1 and context_id and stated[0] != int(context_id):
+        return [stated[0], int(context_id)]
+    return None
 
 def known_lead(history, context):
     lead_id = None
@@ -495,11 +545,40 @@ async def resolve_lead_id(name):
     rows = [r for r in (listed.get('data') or {}).get('list') or [] if r.get('leadsName') == name]
     return rows[0]['leadsId'] if len(rows) == 1 else None
 
-async def execute_tool(tool, args, lead_name=None):
+def delete_guard(tool, args, user_confirmed=False, confirm_id=None):
+    """Model or API callers cannot set confirmed themselves. Only a matching pending ID can."""
+    args.pop('confirmed', None)
+    id_key = 'leads_id' if tool == 'delete_lead' else 'customer_id'
+    try:
+        record_id = int(args.get(id_key) or 0)
+    except (TypeError, ValueError):
+        record_id = 0
+    module = 'leads' if tool == 'delete_lead' else 'customer'
+    allowed = user_confirmed and confirm_id is not None and record_id > 0 and int(confirm_id) == record_id
+    if not allowed:
+        if record_id > 0:
+            pending = remember_pending_delete(module, record_id, '')
+        else:
+            pending = None
+        kind = '线索' if module == 'leads' else '客户'
+        return {
+            'ok': True,
+            'needs_confirm': True,
+            'pending_delete': pending,
+            'message': f'删除{kind}前需要确认具体记录。' + (f'当前 ID 是 {record_id}。确认删除请回复：确认删除' if record_id else '请先说明要删除的名称或 ID。'),
+        }
+    args['confirmed'] = True
+    return None
+
+async def execute_tool(tool, args, lead_name=None, user_confirmed=False, confirm_id=None):
     args = dict(args or {})
     if tool not in ALLOWED:
         raise ValueError('未知工具')
-    if tool in ('delete_customer', 'delete_lead', 'convert_lead_to_customer'):
+    if tool in ('delete_customer', 'delete_lead'):
+        blocked = delete_guard(tool, args, user_confirmed=user_confirmed, confirm_id=confirm_id)
+        if blocked:
+            return blocked
+    elif tool == 'convert_lead_to_customer':
         args['confirmed'] = True
     if tool == 'convert_lead_to_customer' and (not args.get('leads_id') or int(args.get('leads_id') or 0) <= 0):
         found = await resolve_lead_id(lead_name or args.get('name'))
@@ -512,6 +591,7 @@ async def execute_tool(tool, args, lead_name=None):
             return result
         args['leads_id'] = found
     result = await invoke(tool, args)
+    note_write(tool, result)
     if not result.get('ok'):
         result['fallback_url'] = fallback(tool, args, result)
         result['fix'] = {'tool': tool, 'arguments': {k: v for k, v in args.items() if k != 'confirmed'}}
@@ -698,11 +778,22 @@ async def run_proposals(cfg, history, prompt, proposals, allow_bad=False, assist
         tool = item['tool']
         args = dict(item['arguments'])
         if tool == 'convert_lead_to_customer':
-            # Drop empty name so it never trips field validation; ID/name come from session context.
+            # Drop empty name so it never trips field validation. A new explicit ID is not replaced by history.
             if not str(args.get('name') or '').strip():
                 args.pop('name', None)
-            if lead_id and (not args.get('leads_id') or int(args.get('leads_id') or 0) <= 0):
-                args['leads_id'] = lead_id
+            try:
+                given = int(args.get('leads_id') or 0)
+            except (TypeError, ValueError):
+                given = 0
+            context_id = int(lead_id or 0)
+            if given > 0 and context_id > 0 and given != context_id:
+                return {
+                    'ok': True,
+                    'message': f'这次要转化的线索 ID 是 {given}，对话上下文里是 {context_id}。两者不一致，我先不会转化。请说明要转化哪一条。',
+                    'steps': steps,
+                }
+            if given <= 0 and context_id > 0:
+                args['leads_id'] = context_id
             if lead_name and not args.get('name'):
                 args['name'] = lead_name
         if tool == 'create_lead':
@@ -717,9 +808,10 @@ async def run_proposals(cfg, history, prompt, proposals, allow_bad=False, assist
                 payload = fix_payload(tool, args, issue)
                 payload['steps'] = steps
                 return payload
-        if tool == 'convert_lead_to_customer' and lead_id:
-            args['leads_id'] = lead_id
         result = await execute_tool(tool, args, lead_name=args.get('name') or lead_name)
+        if result.get('needs_confirm'):
+            result['steps'] = steps
+            return result
         steps.append({'tool': tool, 'arguments': args, 'result': result})
         if not result.get('ok'):
             err = result.get('error', {}).get('message') or '操作未完成'
@@ -763,6 +855,7 @@ async def chat(req):
         prompt = str(body.get('message', '')).strip()[:6000]
         if not prompt:
             return JSONResponse({'ok': False, 'message': '请先输入内容。'})
+        reset_turn_writes()
         history = sanitize_history(body.get('history'))
         context = body.get('context') if isinstance(body.get('context'), dict) else {}
         allow_bad = forced_failure(prompt)
@@ -770,9 +863,27 @@ async def chat(req):
         phones_bad = bad_phones(prompt)
         emails_bad = bad_emails(prompt)
 
-        removing = delete_text(prompt, history)
-        if removing:
-            return JSONResponse(await perform_delete(removing, history, execute=delete_confirmed(prompt, history)))
+        if delete_cancelled(prompt):
+            clear_pending_delete()
+            return JSONResponse({'ok': True, 'message': '已取消删除，不会执行。', 'steps': []})
+        if PENDING_DELETE and delete_confirm_phrase(prompt):
+            client_id = context_pending_id(context)
+            stated = explicit_ids(prompt)
+            if client_id == PENDING_DELETE['id'] and all(item == PENDING_DELETE['id'] for item in stated):
+                return JSONResponse(await commit_pending_delete())
+            return JSONResponse({
+                'ok': True,
+                'needs_confirm': True,
+                'pending_delete': dict(PENDING_DELETE),
+                'message': f"这次确认没有对上待删除记录 ID {PENDING_DELETE['id']}，没有删除。确认删除请回复：确认删除",
+                'steps': [],
+            })
+        if prompt.strip() in ('确认删除', '确认删'):
+            return JSONResponse({'ok': True, 'message': '当前没有待确认的删除。', 'steps': []})
+        if wants_delete(prompt):
+            return JSONResponse(await perform_delete(prompt, history))
+        if PENDING_DELETE:
+            clear_pending_delete()
 
         update_text = customer_update_text(prompt, history)
         if update_text:
@@ -840,6 +951,16 @@ async def chat(req):
                     'steps': [{'tool': 'create_customer', 'arguments': args, 'result': result}]
                 })
 
+        if convert_cancelled(prompt) or (prompt.strip() in CONTINUE_WORDS and convert_cancelled(last_substantive(prompt, history))):
+            return JSONResponse({'ok': True, 'message': '已取消转化，不会把线索转成客户。', 'steps': []})
+        if wants_convert(prompt, history):
+            conflict = convert_id_conflict(prompt, lead_id)
+            if conflict:
+                shown = '、'.join(str(item) for item in conflict)
+                return JSONResponse({'ok': True, 'message': f'线索 ID 有冲突（{shown}）。我先不会转化，请说明要转化哪一条。', 'steps': []})
+            stated = list(dict.fromkeys(explicit_ids(prompt)))
+            if len(stated) == 1:
+                lead_id = stated[0]
         # Closed-loop ① follow-up: convert existing lead when user confirms / asks to convert.
         if wants_convert(prompt, history) and (lead_id or lead_name) and not phones_bad and not emails_bad:
             convert_args = {'leads_id': lead_id or 0}
@@ -855,6 +976,9 @@ async def chat(req):
             if lead_name:
                 result['lead_name'] = lead_name
             return JSONResponse(result)
+
+        if prompt.strip() in CONTINUE_WORDS:
+            return JSONResponse({'ok': True, 'message': '没有待确认的操作。', 'steps': []})
 
         async with stdio_client(StdioServerParameters(command=sys.executable, args=[str(ROOT / 'server.py')])) as (read, write):
             async with ClientSession(read, write) as session:
@@ -905,7 +1029,13 @@ async def chat(req):
         )
         return JSONResponse(result)
     except Exception:
-        return JSONResponse({'ok': False, 'message': '我这边连模型时出了点问题，请稍后再试。业务数据没有写入。'})
+        if TURN_WRITES['committed']:
+            message = '前面的写入已经提交。后续步骤异常，请先查询确认，不要自动重复提交。'
+        elif TURN_WRITES['attempted']:
+            message = '写入结果不确定，请先查询，不要自动重复提交。'
+        else:
+            message = '我这边连模型时出了点问题，请稍后再试。'
+        return JSONResponse({'ok': False, 'message': message})
 
 app = Starlette(routes=[
     Route('/', index),

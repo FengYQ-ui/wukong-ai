@@ -47,21 +47,30 @@
   }
   return filled>0;
  }
+ function cellText(el){return (el.textContent||'').replace(/\s/g,'').trim()}
+ function dataRows(){return [...document.querySelectorAll('.el-table__body tr')].filter(row=>visible(row)&&row.querySelector('.cell'))}
+ function clickRow(row){const cell=row.querySelector('.cell')||row;(cell.closest('td')||cell).click()}
+ function markChoose(){
+  const note=document.querySelector('#ai-context-card p:nth-of-type(2)');
+  if(note)note.textContent='列表里有多条记录，无法按 ID 唯一确定。请在列表中自己选择，这里不会打开第一条。';
+ }
  function openLocate(context){
   if(window.__aiLocateDone||window.__aiLocateTimer)return;
   const isCustomer=context.module==='customer';
   const target=isCustomer?'#/crm/customer':'#/crm/leads';
   const name=((context.fields||{}).name||'').trim();
+  const recordId=String((context.fields||{}).id||'').trim();
   const placeholder=isCustomer?'请输入客户名称/手机/电话':'请输入线索名称/手机/电话';
   if(location.hash.indexOf('/login')<0&&!location.hash.startsWith(target))location.hash=target;
   let tries=0, searched=false;
+  const finish=()=>{window.__aiLocateDone=true;clearInterval(timer);window.__aiLocateTimer=null};
   const timer=setInterval(()=>{
     tries++;
-    if(location.hash.indexOf('/login')>=0){if(tries>40){clearInterval(timer);window.__aiLocateTimer=null}return}
+    if(location.hash.indexOf('/login')>=0){if(tries>40)finish();return}
     if(!location.hash.startsWith(target))location.hash=target;
     const input=[...document.querySelectorAll('input')].find(el=>visible(el)&&el.getAttribute('placeholder')===placeholder);
     if(!searched){
-      if(!input){if(tries>40){clearInterval(timer);window.__aiLocateTimer=null}return}
+      if(!input){if(tries>40)finish();return}
       if(name)setNative(input,name);
       const wrap=input.closest('.el-input')||input.parentElement;
       const button=wrap&&[...wrap.querySelectorAll('button')].find(node=>/搜索/.test(node.textContent||''));
@@ -70,12 +79,13 @@
       searched=true;
       return;
     }
-    if(!name){window.__aiLocateDone=true;clearInterval(timer);window.__aiLocateTimer=null;return}
-    const wanted=name.replace(/\s/g,'');
-    const cells=[...document.querySelectorAll('.el-table__body .cell')].filter(visible);
-    const cell=cells.find(el=>(el.textContent||'').replace(/\s/g,'')===wanted)||cells.find(el=>(el.textContent||'').replace(/\s/g,'').indexOf(wanted)>=0);
-    if(cell){(cell.closest('td')||cell).click();window.__aiLocateDone=true;clearInterval(timer);window.__aiLocateTimer=null;return}
-    if(tries>40){clearInterval(timer);window.__aiLocateTimer=null}
+    const rows=dataRows();
+    if(!rows.length){if(tries>40)finish();return}
+    const byId=recordId?rows.filter(row=>[...row.querySelectorAll('.cell')].some(cell=>cellText(cell)===recordId)):[];
+    if(byId.length===1){clickRow(byId[0]);finish();return}
+    if(rows.length===1){clickRow(rows[0]);finish();return}
+    markChoose();
+    finish();
   },500);
   window.__aiLocateTimer=timer;
  }
@@ -106,7 +116,7 @@
   error.textContent=locating?(recordName?('正在打开'+(isCustomer?'客户':'线索')+'「'+recordName+'」'):'正在打开对应列表'):(c.error?.message||'请核对以下信息后继续操作。');
   card.append(error);
   const note=document.createElement('p');
-  note.textContent=locating?'列表会按名称搜索，并打开这条记录。':'正在打开新建'+(isCustomer?'客户':'线索')+'，并填入已填写的内容。请修正标红字段后再保存。';
+  note.textContent=locating?'会按 ID 定位。同名有多条、又对不上 ID 时，保留列表请自己选择。':'正在打开新建'+(isCustomer?'客户':'线索')+'，并填入已填写的内容。请修正标红字段后再保存。';
   card.append(note);
   const text=Object.entries(c.fields||{}).map(([k,v])=>(LABELS[k]||k)+'：'+String(v)).join('\n');
   const pre=document.createElement('pre');pre.textContent=text;pre.style.cssText='white-space:pre-wrap;word-break:break-word';card.append(pre);

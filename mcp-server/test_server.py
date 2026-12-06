@@ -58,9 +58,27 @@ class ValidationTests(unittest.TestCase):
    self.assertFalse(bad['ok']); self.assertIn('客户行业', bad['error']['message'])
    self.assertTrue(calls[-1][0].endswith('/field'))
  def test_update_and_delete_lead(self):
-  with patch.object(server,'request',return_value={'ok':True}) as req:
-   server.update_lead(9,'新名称',remark='x')
-   req.assert_called_with('/crmLeads/update',{'entity':{'leadsName':'新名称','mobile':'','email':'','telephone':'','remark':'x','leadsId':9},'field':[]},'leads')
+  current={'leadsId':9,'leadsName':'旧线索','mobile':'19181112099','email':'old@example.com','telephone':'010','remark':'原备注','batchId':'lead-batch'}
+  calls=[]
+  def side(path, payload, module='customer'):
+   calls.append((path, payload, module))
+   if 'queryById' in path: return {'ok':True,'data':dict(current)}
+   if path.endswith('/field'): return {'ok':True,'data':[]}
+   return {'ok':True,'data':{'leadsId':9}}
+  with patch.object(server,'request',side_effect=side) as req:
+   email_result=server.update_lead(9, email='new@example.com')
+   self.assertTrue(email_result['ok'])
+   entity=calls[-1][1]['entity']
+   self.assertEqual(entity['email'],'new@example.com')
+   self.assertEqual(entity['mobile'],'19181112099')
+   self.assertEqual(entity['telephone'],'010')
+   self.assertEqual(entity['remark'],'原备注')
+   self.assertEqual(entity['leadsName'],'旧线索')
+   self.assertEqual(entity['batchId'],'lead-batch')
+   cleared=server.update_lead(9, mobile='')
+   self.assertTrue(cleared['ok'])
+   self.assertEqual(calls[-1][1]['entity']['mobile'],'')
+   self.assertEqual(calls[-1][1]['entity']['email'],'old@example.com')
    server.delete_lead(9,True)
    req.assert_called_with('/crmLeads/deleteByIds',[9],'leads')
 async def protocol_test():

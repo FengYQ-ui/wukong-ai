@@ -1,7 +1,7 @@
 """Local Wukong CRM MCP adapter. No direct database writes."""
 import os, re
 from pathlib import Path
-from typing import Literal
+from typing import Literal, Optional
 import httpx
 from dotenv import load_dotenv
 from mcp.server.fastmcp import FastMCP
@@ -130,6 +130,51 @@ def custom_field_entries(module, current, overrides):
         })
     return fields, None
 
+def merge_optional(new, old):
+    """None means the caller did not send the field. An empty string is an explicit clear."""
+    if new is None:
+        if old in (None, ''):
+            return ''
+        return str(old)
+    return str(new)
+
+def update_lead_record(record_id, name=None, mobile=None, email=None, telephone=None, remark=None):
+    if record_id <= 0:
+        return error('INVALID_ID', 'ID必须为正整数。', 'leads')
+    current_result = request('/crmLeads/queryById/' + str(record_id), {}, 'leads')
+    if not current_result.get('ok'):
+        return current_result
+    current = current_result.get('data') or {}
+    if not isinstance(current, dict):
+        return error('UPSTREAM_ERROR', '没有读到这条线索，无法修改。', 'leads')
+    merged_name = merge_optional(name, current.get('leadsName'))
+    merged_mobile = merge_optional(mobile, current.get('mobile'))
+    merged_email = merge_optional(email, current.get('email'))
+    merged_telephone = merge_optional(telephone, current.get('telephone'))
+    merged_remark = merge_optional(remark, current.get('remark'))
+    issue = validate(
+        merged_name,
+        merged_mobile if mobile is not None else '',
+        merged_email if email is not None else '',
+        merged_telephone if telephone is not None else '',
+    )
+    if issue:
+        return error('INVALID_FIELD', issue, 'leads')
+    entity = {
+        'leadsId': record_id,
+        'leadsName': merged_name,
+        'mobile': merged_mobile,
+        'email': merged_email,
+        'telephone': merged_telephone,
+        'remark': merged_remark,
+    }
+    if current.get('batchId'):
+        entity['batchId'] = current.get('batchId')
+    fields, failed = custom_field_entries('leads', current, {})
+    if failed:
+        return failed
+    return request('/crmLeads/update', {'entity': entity, 'field': fields}, 'leads')
+
 def update_customer_record(record_id, name='', mobile='', email='', telephone='', remark='', website='', industry='', level=''):
     if record_id <= 0:
         return error('INVALID_ID', 'ID必须为正整数。')
@@ -226,9 +271,9 @@ def get_lead(leads_id: int) -> dict:
     return request('/crmLeads/queryById/'+str(leads_id), {}, 'leads')
 
 @mcp.tool()
-def update_lead(leads_id: int, name: str, mobile: str='', email: str='', telephone: str='', remark: str='') -> dict:
-    """更新线索基础字段；请先查询原值，空字符串会清空字段。"""
-    return save('leads', name, mobile, email, telephone, remark, leads_id)
+def update_lead(leads_id: int, name: Optional[str]=None, mobile: Optional[str]=None, email: Optional[str]=None, telephone: Optional[str]=None, remark: Optional[str]=None) -> dict:
+    """更新线索。未传入的字段保持原值；传入空字符串才会清空该字段。"""
+    return update_lead_record(leads_id, name, mobile, email, telephone, remark)
 
 @mcp.tool()
 def delete_lead(leads_id: int, confirmed: bool=False) -> dict:

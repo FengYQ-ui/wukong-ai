@@ -15,8 +15,6 @@ services:
       - LANG=en_US.UTF-8
     networks:
       wkcrm_network:
-    ports:
-      - '3306:3306'
     entrypoint: /mysql.sh
     restart: always
   redis:
@@ -24,8 +22,6 @@ services:
     container_name: redis
     volumes:
       - ./conf/redis/redis.conf:/etc/redis.conf
-    ports:
-      - '6379:6379'
     networks:
       wkcrm_network:
     command: [ "redis-server", "/etc/redis.conf" ]
@@ -40,8 +36,6 @@ services:
       - discovery.type=single-node
       - TZ=Asia/Shanghai
       - LANG=en_US.UTF-8
-    ports:
-      - "9200:9200"
     networks:
       wkcrm_network:
     restart: always
@@ -59,8 +53,6 @@ services:
       - ./log/nacos:/home/nacos/logs
       - ./nacos.sh:/nacos.sh
     entrypoint: /nacos.sh -c 'echo "start web service here"'
-    ports:
-      - "8848:8848"
     networks:
       wkcrm_network:
     restart: always
@@ -71,8 +63,6 @@ services:
       - ./log/xxl-job:/data/applogs/xxl-job/
     environment:
       PARAMS: '--spring.datasource.url=jdbc:mysql://mysql:3306/xxl_job?Unicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai --spring.datasource.username=root --spring.datasource.password=password'
-    ports:
-      - "8080:8080"
     networks:
       wkcrm_network:
     restart: always
@@ -80,7 +70,7 @@ services:
     image: registry.cn-hangzhou.aliyuncs.com/72crm/nginx:latest
     container_name: "nginx"
     ports:
-      - "80:80"
+      - "127.0.0.1:8088:80"
     volumes:
       - ./log/nginx/:/var/log/nginx/
       - ./conf/nginx/conf.d/:/etc/nginx/conf.d/
@@ -98,9 +88,11 @@ services:
       - ./wkcrm.sh:/wkcrm.sh
       - ./log/wkcrm:/opt/package/logs/
       - ./data/wkcrm/file:/opt/upload/
-    ports:
-      - "8443:8443"
-      - "8079:8079"
+      - ./patches/crm-fixed.jar:/opt/package/crm/wk_crm-0.0.1-SNAPSHOT.jar:ro
+      - ./patches/bi-fixed.jar:/opt/package/bi/wk_bi-0.0.1-SNAPSHOT.jar:ro
+      - ./patches/oa-fixed.jar:/opt/package/oa/wk_oa-0.0.1-SNAPSHOT.jar:ro
+      - ./patches/examine-fixed.jar:/opt/package/examine/wk_examine-0.0.1-SNAPSHOT.jar:ro
+      - ./patches/wukong-mapper.dtd:/opt/patches/wukong-mapper.dtd:ro
     networks:
       wkcrm_network:
     entrypoint: /wkcrm.sh restart
@@ -108,5 +100,4 @@ services:
 
 networks:
   wkcrm_network:
-    external:
-      name: wkcrm_network
+    name: wkcrm_network

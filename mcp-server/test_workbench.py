@@ -3,7 +3,11 @@ from unittest.mock import patch,AsyncMock
 from starlette.testclient import TestClient
 import workbench
 class WorkbenchTests(unittest.TestCase):
- def setUp(self):self.client=TestClient(workbench.app);self.headers={'origin':'http://127.0.0.1:8091'}
+ def setUp(self):
+  self.client=TestClient(workbench.app);self.headers={'origin':'http://127.0.0.1:8091'}
+  workbench.clear_pending_delete();workbench.reset_turn_writes()
+  self.model=patch.object(workbench,'dotenv_values',return_value={'MODEL_BASE_URL':'http://127.0.0.1:9','MODEL_NAME':'test-model','MODEL_API_KEY':'test-key'})
+  self.model.start();self.addCleanup(self.model.stop);self.addCleanup(workbench.clear_pending_delete)
  def test_cross_origin_blocked(self):
   with patch.object(workbench,'invoke',new_callable=AsyncMock) as invoke:
    self.assertEqual(self.client.post('/api/tool',json={'tool':'create_lead','approved':True}).status_code,403);invoke.assert_not_called()
@@ -102,12 +106,67 @@ class WorkbenchTests(unittest.TestCase):
    {'role':'assistant','content':'要删除客户周启明1206（ID 21）。删除后这条记录会从列表移除，不能在这里恢复。确认删除请回复：确认删除'},
   ]
   with patch.object(workbench,'invoke',new=fake):
-   r=self.client.post('/api/chat',headers=self.headers,json={'message':'确认删除','history':history,'context':{}}).json()
+   first=self.client.post('/api/chat',headers=self.headers,json={'message':'删除客户周启明1206','history':[],'context':{}}).json()
+   self.assertEqual(first['pending_delete']['id'], 21)
+   r=self.client.post('/api/chat',headers=self.headers,json={'message':'确认删除','history':history,'context':{'pending_delete_id':21}}).json()
   self.assertTrue(r['ok'], r)
   self.assertIn('已删除客户周启明1206', r['message'])
   self.assertEqual(calls[-1][0], 'delete_customer')
   self.assertEqual(calls[-1][1].get('customer_id'), 21)
   self.assertTrue(calls[-1][1].get('confirmed'))
+ def test_cancel_then_ok_does_not_delete(self):
+  calls=[]
+  async def fake(tool, args):
+   calls.append((tool, dict(args)))
+   if tool=='list_records':
+    return {'ok':True,'data':{'list':[{'customerId':21,'customerName':'周启明1206'}],'totalRow':1}}
+   return {'ok':True,'data':None}
+  with patch.object(workbench,'invoke',new=fake):
+   self.client.post('/api/chat',headers=self.headers,json={'message':'删除客户周启明1206','history':[],'context':{}}).json()
+   cancelled=self.client.post('/api/chat',headers=self.headers,json={'message':'不要删除了','history':[{'role':'user','content':'删除客户周启明1206'}],'context':{'pending_delete_id':21}}).json()
+   later=self.client.post('/api/chat',headers=self.headers,json={'message':'好的','history':[{'role':'user','content':'删除客户周启明1206'},{'role':'assistant','content':'确认删除请回复：确认删除'},{'role':'user','content':'不要删除了'}],'context':{'pending_delete_id':21}}).json()
+  self.assertIn('已取消删除', cancelled['message'])
+  self.assertNotIn('已删除', later['message'])
+  self.assertNotIn('delete_customer', [name for name,_ in calls])
+ def test_negated_convert_does_not_run(self):
+  self.assertFalse(workbench.wants_convert('不要转成客户', []))
+  self.assertFalse(workbench.wants_convert('好的', [{'role':'user','content':'不要转成客户'}]))
+  calls=[]
+  async def fake(tool, args):
+   calls.append(tool)
+   return {'ok':True,'data':{}}
+  with patch.object(workbench,'invoke',new=fake):
+   r=self.client.post('/api/chat',headers=self.headers,json={'message':'不要转成客户','history':[],'context':{'leads_id':2}}).json()
+  self.assertIn('不会把线索转成客户', r['message'])
+  self.assertEqual(calls, [])
+ def test_explicit_lead_id_is_not_replaced_by_context(self):
+  calls=[]
+  async def fake(tool, args):
+   calls.append((tool, dict(args)))
+   return {'ok':True,'data':{}}
+  history=[{'role':'assistant','content':'线索 ID 为 2，已经建好。'}]
+  with patch.object(workbench,'invoke',new=fake):
+   r=self.client.post('/api/chat',headers=self.headers,json={'message':'把线索 ID 99 转成客户','history':history,'context':{'leads_id':2}}).json()
+  self.assertIn('冲突', r['message'])
+  self.assertNotIn('convert_lead_to_customer', [name for name,_ in calls])
+ def test_direct_delete_call_still_needs_confirmation(self):
+  with patch.object(workbench,'invoke',new_callable=AsyncMock) as invoke:
+   r=self.client.post('/api/tool',headers=self.headers,json={'tool':'delete_customer','approved':True,'arguments':{'customer_id':21,'confirmed':True}}).json()
+  self.assertTrue(r.get('needs_confirm'))
+  invoke.assert_not_called()
+  self.assertEqual(workbench.PENDING_DELETE['id'], 21)
+ def test_query_failure_after_update_does_not_claim_unwritten(self):
+  async def fake(tool, args):
+   if tool=='list_records':
+    return {'ok':True,'data':{'list':[{'customerId':17,'customerName':'周启明1206'}],'totalRow':1}}
+   if tool=='update_customer':
+    return {'ok':True,'data':{'customerId':17}}
+   raise RuntimeError('query down')
+  with patch.object(workbench,'invoke',new=fake):
+   r=self.client.post('/api/chat',headers=self.headers,json={'message':'把周启明1206的邮箱改成 qi1918111@qq.com','history':[],'context':{}}).json()
+  self.assertNotIn('没有写入', r.get('message',''))
+  self.assertIn('修改已经提交', r['message'])
+  self.assertIn('请先查询', r['message'])
  def test_create_sentence_is_not_an_update(self):
   self.assertFalse(workbench.wants_customer_update('请直接新建客户，名称叫周启明1206，邮箱填 bad-email，不要修正'))
   self.assertEqual(workbench.bad_phones('把邮箱改成 qi1918111@qq.com'), [])

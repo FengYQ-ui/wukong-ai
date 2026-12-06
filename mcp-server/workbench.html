@@ -147,7 +147,7 @@ summary{cursor:pointer;color:#6a7c91;font-size:12px}
 </main>
 <script>
 const $=id=>document.getElementById(id);
-let busy=false, history=[], pendingFix=null, pendingChoice=null, memory={leads_id:null, lead_name:null};
+let busy=false, history=[], pendingFix=null, pendingChoice=null, pendingDelete=null, memory={leads_id:null, lead_name:null};
 const LABELS={name:'名称',mobile:'手机',email:'邮箱',telephone:'电话',remark:'备注',website:'网址',leads_id:'线索ID',customer_id:'客户ID',module:'模块',search:'关键词',page:'页码',limit:'每页'};
 const WELCOME='你好，我是悟空 CRM 助手。可以问我查客户、建线索，或者说“把某某线索转成客户”。信息不够我会先问你。';
 
@@ -342,7 +342,9 @@ async function sendChat(){
   const prior=history.slice();
   const context={
     leads_id: memory.leads_id || ($('leadId').value?Number($('leadId').value):null),
-    lead_name: memory.lead_name || $('name').value || null
+    lead_name: memory.lead_name || $('name').value || null,
+    pending_delete_id: pendingDelete&&pendingDelete.id,
+    pending_delete_module: pendingDelete&&pendingDelete.module
   };
   const r=await post('/api/chat',{message,history:prior,context});
   const reply=r.message||r.assistant||'我这边没理解清楚，你可以再具体一点。';
@@ -355,6 +357,7 @@ async function sendChat(){
     $('thread').appendChild(bubble);
     $('thread').scrollTop=$('thread').scrollHeight;
   }
+  pendingDelete=r.needs_confirm&&r.pending_delete?r.pending_delete:null;
   if(r.needs_choice) showChoice(r);
   pushHistory('user', message);
   pushHistory('assistant', reply);
@@ -375,7 +378,7 @@ $('chat').onclick=()=>run(sendChat);
 $('message').addEventListener('keydown',e=>{
   if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();run(sendChat)}
 });
-$('clearChat').onclick=()=>{history=[];memory={leads_id:null,lead_name:null};pendingFix=null;hideFix();hideChoice();renderThread();$('notice').textContent='已开始新对话';$('notice').className=''};
+$('clearChat').onclick=()=>{history=[];memory={leads_id:null,lead_name:null};pendingFix=null;pendingDelete=null;hideFix();hideChoice();renderThread();$('notice').textContent='已开始新对话';$('notice').className=''};
 async function submitChoice(skip){
   if(!pendingChoice)return;
   const toolName=pendingChoice.tool;
