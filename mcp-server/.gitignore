@@ -1,0 +1,8 @@
+.env
+.venv/
+__pycache__/
+.env.tmp
+
+model.env
+*-report.json
+model.env.tmp

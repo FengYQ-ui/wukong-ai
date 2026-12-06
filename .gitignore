@@ -1,0 +1,33 @@
+# secrets and local environments
+mcp-server/.env
+mcp-server/.env.tmp
+mcp-server/model.env
+mcp-server/model.env.tmp
+mcp-server/.venv/
+mcp-server/__pycache__/
+mcp-server/*-report.json
+**/__pycache__/
+**/*.pyc
+
+# upstream CRM checkout and local leftovers
+crm/
+incomplete-crm/
+crm-deployment-backup/
+*.zip
+
+# runtime data, logs, and machine-specific compose
+deploy/data/
+deploy/log/
+deploy/compose.local.json
+
+# local notes and license material
+官方初始化序列号.txt
+准备状态.txt
+deploy/部署进度.txt
+
+# stale local walkthroughs; the submission text is README.md
+mcp-server/使用说明.txt
+mcp-server/工作台使用说明.txt
+mcp-server/演示脚本.txt
+
+.venv/

@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "wukong": {
+      "command": "E:\\Projects\\wukong-ai\\mcp-server\\.venv\\Scripts\\python.exe",
+      "args": [
+        "E:\\Projects\\wukong-ai\\mcp-server\\server.py"
+      ]
+    }
+  }
+}

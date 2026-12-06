@@ -1,0 +1,12 @@
+const fs=require('fs'),vm=require('vm'),assert=require('assert');
+const html=fs.readFileSync('E:/Projects/wukong-ai/mcp-server/workbench.html','utf8');
+const source=html.split('<script>')[1].split('</script>')[0];
+const nodes={};for(const match of html.matchAll(/id="([^"]+)"/g))nodes[match[1]]={value:'',textContent:'',style:{},listeners:{},setAttribute(k,v){this[k]=v},addEventListener(k,v){this.listeners[k]=v}};
+let requests=0;const ctx={document:{getElementById:id=>nodes[id],querySelectorAll:()=>[]},fetch:async()=>{requests++;return {json:async()=>({model_configured:true,model:'test'})}},confirm:()=>{throw Error('invalid form must not reach confirmation')},alert:()=>{}};
+vm.createContext(ctx);vm.runInContext(source,ctx);
+nodes.mobile.value='123';nodes.mobile.listeners.input();assert(nodes.mobileError.textContent.length>0);assert.equal(nodes.mobile['aria-invalid'],'true');
+nodes.mobile.value='13800138000';nodes.mobile.listeners.input();assert.equal(nodes.mobileError.textContent,'');
+nodes.mobile.value='';nodes.mobile.listeners.input();assert.equal(nodes.mobileError.textContent,'');
+nodes.email.value='invalid';nodes.email.listeners.input();assert(nodes.emailError.textContent.length>0);
+nodes.name.value='test';const before=requests;
+(async()=>{await nodes.create.onclick();assert.equal(requests,before);console.log('PASS: live mobile/email validation; optional empty mobile; invalid submit makes no request');})();

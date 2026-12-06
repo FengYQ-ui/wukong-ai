@@ -1,0 +1,423 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>悟空 CRM · 智能工作台</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#eef2f7;color:#1f2d3d;font:15px/1.55 "Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+header{padding:22px 6%;background:linear-gradient(120deg,#0f2744,#1c3f66);color:#fff}
+header h1{margin:0;font-size:22px;font-weight:650}
+header p{margin:6px 0 0;color:#b7c8dc;font-size:13px}
+.status{float:right;background:rgba(255,255,255,.12);padding:6px 12px;border-radius:999px;font-size:12px}
+main{max-width:1180px;margin:22px auto;padding:0 18px;display:grid;grid-template-columns:340px 1fr;gap:18px;align-items:start}
+section{background:#fff;border:1px solid #d7e0ea;padding:20px;border-radius:12px}
+h2{font-size:17px;margin:0 0 12px}
+label{display:block;margin:12px 0 5px;color:#4b5c70;font-size:13px}
+input,textarea,select{width:100%;padding:10px 12px;border:1px solid #c9d5e3;border-radius:8px;font:inherit;background:#fbfcfe}
+textarea{min-height:72px;resize:vertical}
+button,a.button{display:inline-block;background:#2563eb;color:#fff;border:0;border-radius:8px;padding:9px 14px;cursor:pointer;font:inherit;text-decoration:none;margin:10px 8px 0 0}
+button.secondary{background:#e8eef8;color:#274874}
+button:disabled{opacity:.55;cursor:wait}
+.tabs{display:flex;gap:8px;margin-bottom:12px}
+.tabs button{margin:0;background:#e8eef8;color:#274874}
+.tabs button.active{background:#2563eb;color:#fff}
+.pane{display:none}
+.pane.active{display:block}
+.wide{grid-column:1/-1}
+#notice{margin:0}.success{color:#0f7b45}.error{color:#b42318}
+#fallback,#fixBox,#authHelp{display:none;padding:14px;margin-top:12px;border-radius:10px}
+#fallback,#fixBox{background:#fff7ea;border:1px solid #edd09a}
+#authHelp{background:#eef4ff;border:1px solid #c9d8ef}
+pre{white-space:pre-wrap;word-break:break-word;background:#f4f7fb;padding:12px;max-height:260px;overflow:auto;font:12px/1.55 Consolas,monospace;border-radius:8px}
+.field-error{color:#b42318;font-size:12px;min-height:16px;margin:2px 0 0}
+input[aria-invalid="true"]{border-color:#d92d20}
+#fixFields .row{margin-top:8px}
+a{color:#2563eb}
+.result-list{display:flex;flex-direction:column;gap:8px;margin-top:12px}
+#queryResults{max-height:320px;overflow:auto}
+.result-card{display:flex;justify-content:space-between;gap:12px;align-items:center;border:1px solid #d7e0ea;border-radius:10px;padding:10px 12px;background:#f8fbff}
+.result-card strong{display:block}
+.result-card p{margin:2px 0 0;color:#4b5c70;font-size:13px}
+.result-card a.button{margin:0;white-space:nowrap;padding:7px 12px}
+.bubble .result-list{margin-top:0}
+details{margin-top:10px}
+summary{cursor:pointer;color:#6a7c91;font-size:12px}
+.chat-panel{display:flex;flex-direction:column;min-height:620px;padding:0;overflow:hidden}
+.chat-head{display:flex;justify-content:space-between;align-items:center;padding:16px 18px;border-bottom:1px solid #e4ebf3}
+.chat-head h2{margin:0}
+.thread{flex:1;overflow:auto;padding:18px;background:linear-gradient(#f7f9fc,#eef3f8);display:flex;flex-direction:column;gap:12px}
+.bubble{max-width:86%;padding:10px 14px;border-radius:14px;white-space:pre-wrap;word-break:break-word;font-size:14px;line-height:1.55}
+.bubble.user{align-self:flex-end;background:#2563eb;color:#fff;border-bottom-right-radius:4px}
+.bubble.assistant{align-self:flex-start;background:#fff;border:1px solid #dde5ef;color:#1f2d3d;border-bottom-left-radius:4px}
+.bubble.system{align-self:center;background:transparent;color:#7a8b9e;font-size:12px;padding:0}
+.composer{border-top:1px solid #e4ebf3;padding:14px 16px;background:#fff;display:grid;grid-template-columns:1fr auto;gap:10px;align-items:end}
+.composer textarea{min-height:54px;max-height:140px;margin:0}
+.composer button{margin:0;height:42px}
+@media(max-width:900px){main{grid-template-columns:1fr}.chat-panel{min-height:520px}.status{float:none;display:inline-block;margin-bottom:8px}}
+</style>
+<header>
+  <span class="status" id="status">检查中…</span>
+  <h1>悟空 CRM · 智能工作台</h1>
+  <p>线索 · 客户 · MCP</p>
+</header>
+<main>
+<section>
+  <div class="tabs">
+    <button type="button" class="active" id="tabLead">线索</button>
+    <button type="button" id="tabCustomer">客户</button>
+  </div>
+  <div id="paneLead" class="pane active">
+    <label>名称 *</label>
+    <input id="name" aria-describedby="nameError" placeholder="线索名称">
+    <p id="nameError" class="field-error" aria-live="polite"></p>
+    <label>手机</label>
+    <input id="mobile" inputmode="tel" aria-describedby="mobileError" placeholder="11 位手机号">
+    <p id="mobileError" class="field-error" aria-live="polite"></p>
+    <label>邮箱</label>
+    <input id="email" inputmode="email" aria-describedby="emailError" placeholder="name@example.com">
+    <p id="emailError" class="field-error" aria-live="polite"></p>
+    <label>备注</label>
+    <textarea id="remark"></textarea>
+    <button id="create">创建线索</button>
+    <label>线索 ID</label>
+    <input id="leadId" type="number" min="1" placeholder="创建后自动填入">
+    <button id="convert">转为客户</button>
+  </div>
+  <div id="paneCustomer" class="pane">
+    <label>名称 *</label>
+    <input id="cName" aria-describedby="cNameError" placeholder="客户名称">
+    <p id="cNameError" class="field-error" aria-live="polite"></p>
+    <label>手机</label>
+    <input id="cMobile" inputmode="tel" aria-describedby="cMobileError" placeholder="11 位手机号">
+    <p id="cMobileError" class="field-error" aria-live="polite"></p>
+    <label>电话</label>
+    <input id="cTelephone" placeholder="选填">
+    <label>邮箱</label>
+    <input id="cEmail" inputmode="email" aria-describedby="cEmailError" placeholder="name@example.com">
+    <p id="cEmailError" class="field-error" aria-live="polite"></p>
+    <label>网址</label>
+    <input id="cWebsite" placeholder="选填">
+    <label>客户行业</label>
+    <select id="cIndustry"><option value="">不选择</option></select>
+    <label>客户级别</label>
+    <select id="cLevel"><option value="">不选择</option></select>
+    <label>备注</label>
+    <textarea id="cRemark"></textarea>
+    <button id="createCustomer">创建客户</button>
+  </div>
+  <h2 style="margin-top:28px">查询</h2>
+  <select id="module"><option value="customer">客户</option><option value="leads">线索</option></select>
+  <label>关键词</label>
+  <input id="search" placeholder="可留空">
+  <button class="secondary" id="list">查询</button>
+  <div id="queryResults" class="result-list" style="display:none"></div>
+  <p style="margin-top:14px"><a href="http://127.0.0.1:8088/index.html#/crm/workbench" target="_blank" rel="noopener">打开悟空 CRM</a></p>
+</section>
+<section class="chat-panel">
+  <div class="chat-head">
+    <h2>对话</h2>
+    <button class="secondary" id="clearChat" type="button" style="margin:0">新对话</button>
+  </div>
+  <div id="thread" class="thread" aria-live="polite"></div>
+  <div id="choiceBox" style="display:none;border-top:1px solid #e4ebf3;padding:12px 16px;background:#f8fbff">
+    <div id="choiceFields"></div>
+    <button id="choiceSave" type="button">按选择创建</button>
+    <button id="choiceSkip" class="secondary" type="button">不填，直接创建</button>
+  </div>
+  <div class="composer">
+    <textarea id="message" placeholder="随便问问，或直接说要办的事…"></textarea>
+    <button id="chat">发送</button>
+  </div>
+</section>
+<section class="wide">
+  <h2>结果</h2>
+  <p id="notice">就绪</p>
+  <div id="resultList" class="result-list" style="display:none"></div>
+  <div id="authHelp"><strong>需要重新登录</strong><p>请运行 configure.cmd 后重试。</p></div>
+  <div id="fixBox">
+    <strong>请修正</strong>
+    <p id="fixHint" class="error"></p>
+    <div id="fixFields"></div>
+    <button id="retryFix">重试</button>
+    <button class="secondary" id="fillLeft">填到左侧</button>
+  </div>
+  <div id="fallback">
+    <a class="button" id="back" target="_blank" rel="noopener">回原系统继续</a>
+    <p id="fix" style="margin:8px 0 0"></p>
+  </div>
+  <details><summary>详情</summary><pre id="output">暂无</pre></details>
+</section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+let busy=false, history=[], pendingFix=null, pendingChoice=null, memory={leads_id:null, lead_name:null};
+const LABELS={name:'名称',mobile:'手机',email:'邮箱',telephone:'电话',remark:'备注',website:'网址',leads_id:'线索ID',customer_id:'客户ID',module:'模块',search:'关键词',page:'页码',limit:'每页'};
+const WELCOME='你好，我是悟空 CRM 助手。可以问我查客户、建线索，或者说“把某某线索转成客户”。信息不够我会先问你。';
+
+function addBubble(role, text){
+  const div=document.createElement('div');
+  div.className='bubble '+role;
+  div.textContent=text;
+  $('thread').appendChild(div);
+  $('thread').scrollTop=$('thread').scrollHeight;
+  return div;
+}
+function renderThread(){
+  const box=$('thread'); box.innerHTML='';
+  addBubble('assistant', WELCOME);
+  history.forEach(m=>addBubble(m.role, m.content));
+}
+function pushHistory(role, content){
+  history=[...history,{role, content}].slice(-20);
+}
+async function post(path,data){const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});return await r.json()}
+function clearRecords(){
+  for(const id of ['queryResults','resultList']){
+    const box=$(id); box.innerHTML=''; box.style.display='none';
+  }
+}
+function fillRecordBox(box, records, module){
+  box.innerHTML='';
+  box.style.display='block';
+  const kind=module==='leads'?'线索':'客户';
+  const head=document.createElement('p');
+  head.style.margin='0';
+  head.textContent=records.length?`查到 ${records.length} 条${kind}`:'没有查到匹配记录。';
+  box.append(head);
+  for(const rec of records){
+    const card=document.createElement('div'); card.className='result-card';
+    const main=document.createElement('div');
+    const title=document.createElement('strong'); title.textContent=rec.name||'未命名';
+    const meta=document.createElement('p');
+    const bits=[];
+    if(rec.id!=null&&rec.id!=='') bits.push('ID '+rec.id);
+    bits.push('手机 '+(rec.mobile||'未填'));
+    if(rec.email) bits.push('邮箱 '+rec.email);
+    if(rec.telephone) bits.push('电话 '+rec.telephone);
+    if(rec.industry) bits.push('行业 '+rec.industry);
+    if(rec.level) bits.push('级别 '+rec.level);
+    if(rec.owner) bits.push('负责人 '+rec.owner);
+    meta.textContent=bits.join(' · ');
+    main.append(title, meta);
+    const link=document.createElement('a');
+    link.className='button';
+    link.target='_blank';
+    link.rel='noopener';
+    link.href=rec.open_url||('http://127.0.0.1:8088/index.html#/crm/'+(rec.module==='leads'?'leads':'customer'));
+    link.textContent=kind==='线索'?'打开这条线索':'打开这条客户';
+    card.append(main, link);
+    box.append(card);
+  }
+}
+function renderRecords(r){
+  const records=r.records||[];
+  const module=r.module||(records[0]&&records[0].module)||'customer';
+  fillRecordBox($('queryResults'), records, module);
+  fillRecordBox($('resultList'), records, module);
+  if(r.ok && !r.message){
+    $('notice').textContent=records.length?`查到 ${records.length} 条${module==='leads'?'线索':'客户'}`:'没有查到匹配记录。';
+    $('notice').className=records.length?'success':'';
+  }
+}
+function show(r){
+  $('output').textContent=JSON.stringify(r,null,2);
+  const msg=r.message||r.error?.message||(r.ok?'完成':'未完成');
+  $('notice').textContent=msg;
+  $('notice').className=r.ok?'success':'error';
+  const auth=['AUTH_REQUIRED','302'].includes(String(r.error?.code));
+  $('authHelp').style.display=auth?'block':'none';
+  if(Array.isArray(r.records)) renderRecords(r);
+  else if(r.ok && !r.needs_choice) clearRecords();
+  if(r.ok){hideFix();$('fallback').style.display='none';return}
+  if(r.needs_fix&&r.fix)showFix(r); else {$('fixBox').style.display='none';pendingFix=null}
+  $('fallback').style.display=r.fallback_url&&!auth?'block':'none';
+  if(r.fallback_url){$('back').href=r.fallback_url;$('back').textContent=r.fallback_url.includes('#/crm/customer')?'回客户页继续':'回线索页继续';$('fix').textContent=r.error?.message||msg}
+}
+function hideFix(){$('fixBox').style.display='none';pendingFix=null;$('fixFields').innerHTML=''}
+function hideChoice(){$('choiceBox').style.display='none';pendingChoice=null;$('choiceFields').innerHTML=''}
+function showChoice(r){
+  pendingChoice={tool:r.pending.tool, arguments:{...(r.pending.arguments||{})}};
+  const box=$('choiceFields'); box.innerHTML='';
+  for(const choice of r.choices||[]){
+    const row=document.createElement('div'); row.className='row';
+    const label=document.createElement('label'); label.textContent=choice.label;
+    const select=document.createElement('select'); select.dataset.key=choice.key;
+    const empty=document.createElement('option'); empty.value=''; empty.textContent='不选择';
+    select.append(empty);
+    for(const opt of choice.options||[]){
+      const option=document.createElement('option'); option.value=opt; option.textContent=opt; select.append(option);
+    }
+    row.append(label, select); box.append(row);
+  }
+  $('choiceBox').style.display='block';
+}
+function showFix(r){
+  pendingFix={tool:r.fix.tool,arguments:{...(r.fix.arguments||{})}};
+  $('fixHint').textContent=r.error?.message||r.message||'请修正';
+  const box=$('fixFields'); box.innerHTML='';
+  const args=pendingFix.arguments;
+  const keys=Object.keys(args).length?Object.keys(args):['name','mobile','email','remark'];
+  for(const key of keys){
+    if(key==='confirmed')continue;
+    const row=document.createElement('div'); row.className='row';
+    const label=document.createElement('label'); label.textContent=LABELS[key]||key;
+    const input=document.createElement('input'); input.value=args[key]==null?'':String(args[key]); input.dataset.key=key;
+    row.append(label,input); box.append(row);
+  }
+  $('fixBox').style.display='block';
+  $('fallback').style.display=r.fallback_url?'block':'none';
+  if(r.fallback_url){$('back').href=r.fallback_url;$('back').textContent=r.fallback_url.includes('#/crm/customer')?'回客户页继续':'回线索页继续';$('fix').textContent=r.error?.message||r.message||''}
+}
+function readFixArgs(){
+  const args={...(pendingFix?.arguments||{})};
+  $('fixFields').querySelectorAll('input').forEach(input=>{
+    const key=input.dataset.key; let value=input.value;
+    if(['leads_id','customer_id','page','limit'].includes(key)) value=value===''?'':Number(value);
+    args[key]=value;
+  });
+  return args;
+}
+async function run(fn){if(busy)return;busy=true;document.querySelectorAll('button').forEach(b=>b.disabled=true);try{await fn()}catch(e){$('notice').textContent='连接异常，请先查询再决定是否重试。';$('notice').className='error'}finally{busy=false;document.querySelectorAll('button').forEach(b=>b.disabled=false)}}
+async function tool(name,args,extra={}){const r=await post('/api/tool',{tool:name,arguments:args,approved:true,...extra});show(r);return r}
+function validateField(id){const value=$(id).value;const kind=id==='name'||id==='cName'?'name':(id==='mobile'||id==='cMobile'?'mobile':'email');let msg='';if(kind==='name'&&!value.trim())msg='请填写名称';if(kind==='mobile'&&value&&!/^1[3-9]\d{9}$/.test(value))msg='手机号格式不正确';if(kind==='email'&&value&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value))msg='邮箱格式不正确';$(id+'Error').textContent=msg;$(id).setAttribute('aria-invalid',msg?'true':'false');return !msg}
+function validateLead(){return ['name','mobile','email'].map(validateField).every(Boolean)}
+function validateCustomer(){return ['cName','cMobile','cEmail'].map(validateField).every(Boolean)}
+for(const id of ['name','mobile','email','cName','cMobile','cEmail']){for(const event of ['input','blur'])$(id).addEventListener(event,()=>validateField(id))}
+function showPane(which){
+  const lead=which==='lead';
+  $('paneLead').classList.toggle('active', lead);
+  $('paneCustomer').classList.toggle('active', !lead);
+  $('tabLead').classList.toggle('active', lead);
+  $('tabCustomer').classList.toggle('active', !lead);
+}
+$('tabLead').onclick=()=>showPane('lead');
+$('tabCustomer').onclick=()=>showPane('customer');
+function leadArgs(){return {name:$('name').value,mobile:$('mobile').value,email:$('email').value,remark:$('remark').value}}
+function fillSelect(id, options){
+  const select=$(id); const current=select.value;
+  select.innerHTML='';
+  const empty=document.createElement('option'); empty.value=''; empty.textContent='不选择'; select.append(empty);
+  for(const opt of options||[]){const option=document.createElement('option'); option.value=opt; option.textContent=opt; select.append(option)}
+  select.value=current||'';
+}
+function flattenFields(data, out=[]){
+  if(Array.isArray(data)) data.forEach(item=>flattenFields(item, out));
+  else if(data && data.fieldName) out.push(data);
+  return out;
+}
+post('/api/tool',{tool:'get_field_definitions',arguments:{module:'customer'}}).then(r=>{
+  if(!r.ok) return;
+  for(const field of flattenFields(r.data)){
+    const options=field.setting&&field.setting.length?field.setting:String(field.options||'').split(',').filter(Boolean);
+    if(field.fieldName==='industry') fillSelect('cIndustry', options);
+    if(field.fieldName==='level') fillSelect('cLevel', options);
+  }
+}).catch(()=>{});
+$('createCustomer').onclick=()=>run(async()=>{
+  if(!validateCustomer()){$('notice').textContent='请先修正表单';$('notice').className='error';return}
+  const args={name:$('cName').value,mobile:$('cMobile').value,telephone:$('cTelephone').value,email:$('cEmail').value,website:$('cWebsite').value,remark:$('cRemark').value};
+  if($('cIndustry').value) args.industry=$('cIndustry').value;
+  if($('cLevel').value) args.level=$('cLevel').value;
+  const r=await tool('create_customer', args);
+  if(r.ok){$('notice').textContent='客户已创建';$('notice').className='success'}
+});
+$('create').onclick=()=>run(async()=>{
+  const args=leadArgs();
+  if(!validateLead()){$('notice').textContent='请先修正表单';$('notice').className='error';return}
+  const r=await tool('create_lead',args);
+  if(r.ok&&r.resolved_leads_id){$('leadId').value=r.resolved_leads_id;$('notice').textContent='已创建，ID '+r.resolved_leads_id;$('notice').className='success'}
+});
+$('convert').onclick=()=>run(async()=>{
+  const id=Number($('leadId').value);
+  if(!Number.isInteger(id)||id<1){alert('请填写有效线索 ID');return}
+  const info=await tool('get_lead',{leads_id:id});
+  if(!info.ok)return;
+  await tool('convert_lead_to_customer',{leads_id:id});
+});
+$('list').onclick=()=>run(()=>tool('list_records',{module:$('module').value,search:$('search').value,limit:15}));
+async function sendChat(){
+  const message=$('message').value.trim();
+  if(!message)return;
+  hideFix(); hideChoice();
+  addBubble('user', message);
+  $('message').value='';
+  const thinking=addBubble('assistant', '正在想…');
+  const prior=history.slice();
+  const context={
+    leads_id: memory.leads_id || ($('leadId').value?Number($('leadId').value):null),
+    lead_name: memory.lead_name || $('name').value || null
+  };
+  const r=await post('/api/chat',{message,history:prior,context});
+  const reply=r.message||r.assistant||'我这边没理解清楚，你可以再具体一点。';
+  thinking.textContent=reply;
+  show(r);
+  if(Array.isArray(r.records)){
+    const bubble=document.createElement('div');
+    bubble.className='bubble assistant';
+    fillRecordBox(bubble, r.records, r.module||(r.records[0]&&r.records[0].module)||'customer');
+    $('thread').appendChild(bubble);
+    $('thread').scrollTop=$('thread').scrollHeight;
+  }
+  if(r.needs_choice) showChoice(r);
+  pushHistory('user', message);
+  pushHistory('assistant', reply);
+  if(r.resolved_leads_id){
+    memory.leads_id=r.resolved_leads_id;
+    $('leadId').value=r.resolved_leads_id;
+  }
+  if(r.lead_name){
+    memory.lead_name=r.lead_name;
+    if(!$('name').value)$('name').value=r.lead_name;
+  } else {
+    // Infer name from successful create narration / prior user text
+    const m=(reply||'').match(/[「“"]([^」”"]+)[」”"]/);
+    if(m && (r.ok || r.resolved_leads_id)){memory.lead_name=m[1]; if(!$('name').value)$('name').value=m[1]}
+  }
+}
+$('chat').onclick=()=>run(sendChat);
+$('message').addEventListener('keydown',e=>{
+  if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();run(sendChat)}
+});
+$('clearChat').onclick=()=>{history=[];memory={leads_id:null,lead_name:null};pendingFix=null;hideFix();hideChoice();renderThread();$('notice').textContent='已开始新对话';$('notice').className=''};
+async function submitChoice(skip){
+  if(!pendingChoice)return;
+  const toolName=pendingChoice.tool;
+  const args={...pendingChoice.arguments};
+  delete args.industry;
+  delete args.level;
+  if(!skip){
+    $('choiceFields').querySelectorAll('select').forEach(select=>{ if(select.value) args[select.dataset.key]=select.value; });
+  }
+  hideChoice();
+  const r=await tool(toolName, args);
+  const picked=args.industry||args.level;
+  const text=r.ok?(picked?'客户已创建。只写入了你选过的行业或级别。':'客户已创建。行业和级别都留空了。'):(r.message||r.error?.message||'没有创建成功');
+  addBubble('assistant', text);
+  pushHistory('assistant', text);
+}
+$('choiceSave').onclick=()=>run(()=>submitChoice(false));
+$('choiceSkip').onclick=()=>run(()=>submitChoice(true));
+$('retryFix').onclick=()=>run(async()=>{
+  if(!pendingFix)return;
+  const args=readFixArgs();
+  const r=await tool(pendingFix.tool,args,{lead_name:args.name});
+  if(r.ok){
+    hideFix();
+    const text='好的，已按你改好的内容重新提交成功。';
+    addBubble('assistant', text);
+    pushHistory('assistant', text);
+  }else{
+    const text=r.message||r.error?.message||'还是没成功，请再检查一下。';
+    addBubble('assistant', text);
+    pushHistory('assistant', text);
+  }
+});
+$('fillLeft').onclick=()=>{
+  if(!pendingFix)return;
+  const args=readFixArgs();
+  if(args.name!=null)$('name').value=args.name;
+  if(args.mobile!=null)$('mobile').value=args.mobile;
+  if(args.email!=null)$('email').value=args.email;
+  if(args.remark!=null)$('remark').value=args.remark;
+  ['name','mobile','email'].forEach(validateField);
+};
+renderThread();
+fetch('/api/status').then(r=>r.json()).then(s=>$('status').textContent=s.model_configured?s.model:'模型未配置');
+</script></html>
